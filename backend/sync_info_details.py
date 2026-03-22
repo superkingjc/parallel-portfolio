@@ -10,15 +10,11 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from database import SessionLocal
 import models
-from utils import get_stock_detail_xq, sync_stock_info
+from utils import get_stock_detail_xq
 
 def sync_all_stock_details(force=False):
     db: Session = SessionLocal()
     try:
-        # 0. 先同步所有股票的基础代码和名称 (对应 api/stocks/sync)
-        print("Syncing basic stock list (code and name)...")
-        sync_stock_info(db)
-
         # 1. 获取所有股票信息
         query = db.query(models.StockInfo)
         if not force:

@@ -146,7 +146,7 @@ def compare_portfolios(request: schemas.CompareRequest, db: Session = Depends(ge
 
 if __name__ == "__main__":
     import uvicorn
-    # 可以在启动时尝试同步一次数据，或者由前端触发
-    # with database.SessionLocal() as db:
-    #     utils.sync_stock_info(db)
+    # 启动时自动同步基础股票名单（代码和名称）
+    with database.SessionLocal() as db:
+        utils.sync_stock_info(db)
     uvicorn.run(app, host="0.0.0.0", port=8000)
