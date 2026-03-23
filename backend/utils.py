@@ -208,24 +208,31 @@ def calculate_portfolio_values(db: Session, portfolios: List[Dict], start_date_s
         "series": series_data
     }
 
-def get_market_yearly_stats(db: Session, year: int, stock_type: str = "all", weighted: bool = True):
+def get_market_yearly_stats(db: Session, year: int, month: int = 0, stock_type: str = "all", weighted: bool = True):
     """
-    按年统计全市场股票收益情况，支持按市值档位筛选
+    按年/月统计全市场股票收益情况，支持按市值档位筛选
+    month: 0表示全年，1-12表示特定月份
     stock_type: all, large, mid, small, micro
     weighted: 是否按市值加权计算平均值和中位数
-    基准：以统计年份前一年的最后一个交易日的收盘市值作为分类依据
+    基准：以统计周期之前的最后一个交易日的收盘市值作为分类依据
     """
-    start_date = f"{year}-01-01"
-    end_date = f"{year}-12-31"
+    import calendar
+    if month > 0:
+        start_date = f"{year}-{month:02d}-01"
+        _, last_day = calendar.monthrange(year, month)
+        end_date = f"{year}-{month:02d}-{last_day:02d}"
+    else:
+        start_date = f"{year}-01-01"
+        end_date = f"{year}-12-31"
 
     from sqlalchemy import text
 
-    # 1. 确定基准日期（该年份之前的最后一个交易日）
+    # 1. 确定基准日期（该周期之前的最后一个交易日）
     benchmark_date_query = f"SELECT MAX(date) FROM stock_prices WHERE date < '{start_date}'"
     benchmark_date = db.execute(text(benchmark_date_query)).scalar()
     
     if not benchmark_date:
-        # 如果没有历史数据（比如统计最早的一年），则退而求其次使用当年的第一个交易日
+        # 如果没有历史数据，则退而求其次使用当周期的第一个交易日
         benchmark_date_query = f"SELECT MIN(date) FROM stock_prices WHERE date >= '{start_date}'"
         benchmark_date = db.execute(text(benchmark_date_query)).scalar()
 
@@ -276,6 +283,7 @@ def get_market_yearly_stats(db: Session, year: int, stock_type: str = "all", wei
         extra_filter = f"AND si.code IN ({codes_str})"
 
     # 3. 构建统计查询 (增加基准市值用于加权计算)
+    # 统计排除在该周期开始之后上市的股票，以保证有起始价格
     query = f"""
     WITH YearlyRange AS (
         SELECT 
@@ -285,7 +293,7 @@ def get_market_yearly_stats(db: Session, year: int, stock_type: str = "all", wei
         FROM stock_prices sp
         JOIN stock_info si ON sp.stock_code = si.code
         WHERE sp.date >= '{start_date}' AND sp.date <= '{end_date}'
-          AND si.listing_date < '{start_date}'
+          AND (si.listing_date IS NULL OR si.listing_date < '{start_date}')
           {extra_filter}
         GROUP BY sp.stock_code
     ),

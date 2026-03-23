@@ -115,8 +115,8 @@ def sync_stocks(db: Session = Depends(get_db)):
     return {"message": "Sync successful"}
 
 @app.get("/api/market/stats")
-def get_market_stats(year: int, stock_type: str = "all", weighted: bool = True, db: Session = Depends(get_db)):
-    return utils.get_market_yearly_stats(db, year, stock_type, weighted)
+def get_market_stats(year: int, month: int = 0, stock_type: str = "all", weighted: bool = True, db: Session = Depends(get_db)):
+    return utils.get_market_yearly_stats(db, year, month, stock_type, weighted)
 
 @app.post("/api/compare")
 def compare_portfolios(request: schemas.CompareRequest, db: Session = Depends(get_db)):

@@ -1,16 +1,20 @@
 <template>
   <div class="market-stats">
     <div class="stats-header">
-      <h2>全市场年度统计 ({{ selectedYear }})</h2>
+      <h2>全市场统计 ({{ selectedYear }}{{ selectedMonth > 0 ? `-${selectedMonth.toString().padStart(2, '0')}` : '' }})</h2>
       <div class="filters">
         <div class="filter-item">
-          <label>选择年份：</label>
+          <label>日期</label>
           <select v-model="selectedYear" @change="fetchStats">
             <option v-for="year in years" :key="year" :value="year">{{ year }}</option>
           </select>
+          <select v-model="selectedMonth" @change="fetchStats" style="margin-left: 8px;">
+            <option :value="0">全年</option>
+            <option v-for="m in 12" :key="m" :value="m">{{ m }}月</option>
+          </select>
         </div>
         <div class="filter-item">
-          <label>股票类型：</label>
+          <label>类型</label>
           <select v-model="selectedType" @change="fetchStats">
             <option value="all">全部A股</option>
             <option value="large">大盘股 (前300)</option>
@@ -20,7 +24,7 @@
           </select>
         </div>
         <div class="filter-item">
-          <label>加权计算：</label>
+          <label>加权</label>
           <select v-model="isWeighted" @change="fetchStats">
             <option :value="true">按市值加权</option>
             <option :value="false">不加权 (等权)</option>
@@ -92,6 +96,7 @@ import * as echarts from 'echarts';
 const API_BASE = import.meta.env.VITE_API_BASE;
 const currentYear = new Date().getFullYear();
 const selectedYear = ref(currentYear);
+const selectedMonth = ref(0);
 const selectedType = ref('all');
 const isWeighted = ref(true);
 
@@ -113,6 +118,7 @@ const fetchStats = async () => {
     const res = await axios.get(`${API_BASE}/market/stats`, {
       params: { 
         year: selectedYear.value,
+        month: selectedMonth.value,
         stock_type: selectedType.value,
         weighted: isWeighted.value
       }
