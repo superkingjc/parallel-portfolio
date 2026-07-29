@@ -1,13 +1,14 @@
 <template>
   <div class="container">
-    <header>
-      <h1>平行时空投资组合对比</h1>
+    <header class="page-header">
+      <div>
+        <h1>平行时空投资组合对比</h1>
+        <p>用总财富而不只是股票市值，衡量每一个投资选择。</p>
+      </div>
     </header>
 
     <main class="content">
-      <!-- 上部：配置区（左右排列） -->
       <div class="config-row">
-        <!-- 左侧：新增/编辑投资组合 -->
         <section class="config-panel">
           <div class="card">
             <h3>{{ editingId ? '编辑投资组合' : '新增投资组合' }}</h3>
@@ -22,33 +23,34 @@
                   <div class="autocomplete-wrapper">
                     <div class="stock-code-name-row">
                       <span v-if="item.stock_name" class="stock-name-label">{{ item.stock_name }}</span>
-                      <input 
-                        v-model="item.stock_code" 
+                      <input
+                        v-model="item.stock_code"
                         @input="onStockInput(index)"
                         @focus="onStockFocus(index)"
                         @blur="onStockBlur(index)"
-                        placeholder="代码/名称 (如 000001)" 
+                        placeholder="代码/名称"
                       />
                     </div>
                     <div v-if="item.showSuggestions && item.suggestions.length" class="suggestions-list">
-                      <div 
-                        v-for="s in item.suggestions" 
-                        :key="s.code" 
-                        @mousedown="selectSuggestion(index, s)"
+                      <div
+                        v-for="suggestion in item.suggestions"
+                        :key="suggestion.code"
                         class="suggestion-item"
+                        @mousedown="selectSuggestion(index, suggestion)"
                       >
-                        <span class="s-code">{{ s.code }}</span>
-                        <span class="s-name">{{ s.name }}</span>
+                        <span class="s-code">{{ suggestion.code }}</span>
+                        <span class="s-name">{{ suggestion.name }}</span>
                       </div>
                     </div>
                   </div>
-                  <input v-model.number="item.shares" type="number" placeholder="股数" />
-                  <input v-model.number="item.start_price" type="number" step="0.01" placeholder="初始价格" />
-                  <button @click="removeStock(index)" class="btn-remove">×</button>
+                  <input v-model.number="item.shares" type="number" min="0" placeholder="起始股数" />
+                  <input v-model.number="item.start_price" type="number" min="0" step="0.01" placeholder="初始价(可选)" />
+                  <button @click="removeStock(index)" class="btn-remove" aria-label="删除资产">×</button>
                 </div>
               </div>
             </div>
-            <button @click="addStock" class="btn-secondary">添加股票</button>
+            <p class="form-help">初始价留空时使用区间首个交易日的不复权收盘价；现金请搜索 CASH。</p>
+            <button @click="addStock" class="btn-secondary">添加资产</button>
             <div class="form-actions">
               <button @click="savePortfolio" class="btn-primary" :disabled="loading">
                 {{ editingId ? '保存修改' : '保存组合' }}
@@ -58,132 +60,245 @@
           </div>
         </section>
 
-        <!-- 右侧：现有组合列表 -->
         <section class="config-panel">
           <div class="card portfolio-list-card">
-            <h3>现有组合 (勾选对比)</h3>
+            <h3>选择待对比组合</h3>
             <div class="portfolio-items-container">
-              <div v-for="p in portfolios" :key="p.id" class="portfolio-item-row">
-                <div class="portfolio-checkbox">
-                  <input type="checkbox" :id="'p-' + p.id" :value="p.id" v-model="selectedIds" />
-                  <label :for="'p-' + p.id">{{ p.name }} ({{ p.items.length }}只股票)</label>
-                </div>
+              <div v-for="portfolio in portfolios" :key="portfolio.id" class="portfolio-item-row">
+                <label class="portfolio-checkbox">
+                  <input type="checkbox" :value="portfolio.id" v-model="selectedIds" />
+                  <span>{{ portfolio.name }} · {{ portfolio.items.length }} 项资产</span>
+                </label>
                 <div class="portfolio-actions">
-                  <button @click="editPortfolio(p)" class="btn-icon" title="编辑">✏️</button>
-                  <button @click="deletePortfolio(p.id)" class="btn-icon btn-icon-danger" title="删除">🗑️</button>
+                  <button @click="editPortfolio(portfolio)" class="btn-icon" title="编辑">✏️</button>
+                  <button @click="deletePortfolio(portfolio.id)" class="btn-icon btn-icon-danger" title="删除">🗑️</button>
                 </div>
               </div>
+              <div v-if="!portfolios.length" class="empty-state">请先在左侧创建一个组合</div>
             </div>
-            <div class="compare-controls">
-              <div class="date-input-group">
-                <label>起始日期</label>
-                <input type="date" v-model="startDate" />
+
+            <div class="benchmark-group">
+              <label class="control-label">一键基准（按首个组合的期初资金缩放）</label>
+              <div class="benchmark-options">
+                <label v-for="benchmark in benchmarks" :key="benchmark.code" class="benchmark-option">
+                  <input type="checkbox" :value="benchmark.code" v-model="selectedBenchmarkCodes" />
+                  <span>{{ benchmark.name }}</span>
+                </label>
               </div>
-              <button @click="fetchComparison" class="btn-primary compare-btn" :disabled="loading || selectedIds.length === 0">
-                开始对比
+              <p class="form-help">股票指数为价格指数，不含成分股现金分红；现金基准收益率为 0。</p>
+            </div>
+
+            <div class="compare-controls">
+              <div class="date-range">
+                <div class="date-input-group">
+                  <label>起始日期</label>
+                  <input type="date" v-model="startDate" />
+                </div>
+                <div class="date-input-group">
+                  <label>结束日期</label>
+                  <input type="date" v-model="endDate" />
+                </div>
+              </div>
+              <button
+                @click="fetchComparison"
+                class="btn-primary compare-btn"
+                :disabled="loading || selectedIds.length === 0"
+              >
+                {{ loading ? '正在计算…' : '开始对比' }}
               </button>
             </div>
           </div>
         </section>
       </div>
 
-      <!-- 下部：图表展示区（独占一行） -->
-      <section class="chart-panel">
-        <div class="card chart-container">
-          <div v-if="loading" class="loading-overlay">加载中...</div>
-          <div ref="chartRef" class="echarts-dom"></div>
+      <template v-if="comparisonData">
+        <div v-if="comparisonData.warnings?.length" class="warning-panel">
+          <strong>数据提示</strong>
+          <span>{{ comparisonData.warnings.join('；') }}</span>
         </div>
-      </section>
+
+        <section class="metrics-section">
+          <div class="section-heading">
+            <div>
+              <h2>核心指标</h2>
+              <p>分红按税前金额进入现金，不自动再投资。</p>
+            </div>
+          </div>
+          <div class="metrics-grid">
+            <article v-for="series in comparisonData.series" :key="series.name" class="metric-card">
+              <div class="metric-card-header">
+                <h3>{{ series.name }}</h3>
+                <span :class="['kind-tag', series.kind]">{{ series.kind === 'benchmark' ? '基准' : '组合' }}</span>
+              </div>
+              <div class="metric-values">
+                <div>
+                  <span>总收益</span>
+                  <strong :class="returnClass(series.metrics.total_return)">
+                    {{ formatPercent(series.metrics.total_return) }}
+                  </strong>
+                </div>
+                <div>
+                  <span>年化收益</span>
+                  <strong :class="returnClass(series.metrics.annualized_return)">
+                    {{ formatPercent(series.metrics.annualized_return) }}
+                  </strong>
+                </div>
+                <div>
+                  <span>最大回撤</span>
+                  <strong class="down">{{ formatPercent(series.metrics.max_drawdown) }}</strong>
+                </div>
+                <div>
+                  <span>年化波动</span>
+                  <strong>{{ formatPercent(series.metrics.annualized_volatility, false) }}</strong>
+                </div>
+              </div>
+              <div v-if="series.kind === 'portfolio'" class="metric-footer">
+                累计税前分红 {{ formatMoney(series.metrics.dividend_income) }} · 期末现金
+                {{ formatMoney(series.metrics.ending_cash) }}
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="chart-panel">
+          <div class="card chart-card">
+            <div class="chart-toolbar">
+              <div>
+                <h2>财富走势</h2>
+                <p>{{ displayMode === 'nav' ? '统一以首日净值 100 起步' : '展示证券市值与累计现金之和' }}</p>
+              </div>
+              <div class="segmented-control">
+                <button :class="{ active: displayMode === 'nav' }" @click="displayMode = 'nav'">归一化净值</button>
+                <button :class="{ active: displayMode === 'value' }" @click="displayMode = 'value'">绝对总财富</button>
+              </div>
+            </div>
+            <div ref="chartRef" class="main-chart"></div>
+          </div>
+        </section>
+
+        <section class="chart-panel">
+          <div class="card chart-card">
+            <div class="chart-toolbar">
+              <div>
+                <h2>回撤</h2>
+                <p>相对各自历史净值峰值的跌幅。</p>
+              </div>
+            </div>
+            <div ref="drawdownChartRef" class="drawdown-chart"></div>
+          </div>
+        </section>
+      </template>
     </main>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, reactive } from 'vue';
+import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import axios from 'axios';
 
 const API_BASE = import.meta.env.VITE_API_BASE;
+const toLocalISODate = (date) => {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+};
+const today = new Date();
 
 const chartRef = ref(null);
-let myChart = null;
+const drawdownChartRef = ref(null);
+let wealthChart = null;
+let drawdownChart = null;
 const loading = ref(false);
 const portfolios = ref([]);
+const benchmarks = ref([]);
 const selectedIds = ref([]);
+const selectedBenchmarkCodes = ref([]);
 const startDate = ref('2026-03-11');
+const endDate = ref(toLocalISODate(today));
 const editingId = ref(null);
+const comparisonData = ref(null);
+const displayMode = ref('nav');
 
-const newPortfolio = reactive({
-  name: '',
-  items: [{ stock_code: '', stock_name: '', shares: 100, start_price: 0, suggestions: [], showSuggestions: false }]
+const emptyItem = () => ({
+  stock_code: '',
+  stock_name: '',
+  shares: 100,
+  start_price: 0,
+  suggestions: [],
+  showSuggestions: false,
 });
+const newPortfolio = reactive({ name: '', items: [emptyItem()] });
 
-const addStock = () => {
-  newPortfolio.items.push({ stock_code: '', stock_name: '', shares: 100, start_price: 0, suggestions: [], showSuggestions: false });
+const addStock = () => newPortfolio.items.push(emptyItem());
+const removeStock = (index) => {
+  if (newPortfolio.items.length === 1) {
+    newPortfolio.items[0] = emptyItem();
+    return;
+  }
+  newPortfolio.items.splice(index, 1);
 };
 
 const onStockInput = async (index) => {
   const item = newPortfolio.items[index];
-  const val = item.stock_code;
-  if (!val || val.length < 2) {
+  item.stock_name = '';
+  if (!item.stock_code || item.stock_code.length < 2) {
     item.suggestions = [];
     return;
   }
   try {
-    const res = await axios.get(`${API_BASE}/stocks/search`, { params: { keyword: val } });
-    item.suggestions = res.data;
+    const response = await axios.get(`${API_BASE}/stocks/search`, { params: { keyword: item.stock_code } });
+    item.suggestions = response.data;
     item.showSuggestions = true;
-  } catch (err) {
-    console.error('搜索失败', err);
+  } catch (error) {
+    console.error('搜索失败', error);
   }
 };
-
 const onStockFocus = (index) => {
-  const item = newPortfolio.items[index];
-  if (item.suggestions.length) {
-    item.showSuggestions = true;
-  }
+  if (newPortfolio.items[index].suggestions.length) newPortfolio.items[index].showSuggestions = true;
 };
-
 const onStockBlur = (index) => {
-  // 延迟隐藏，以便点击建议项时能触发 mousedown
   setTimeout(() => {
-    newPortfolio.items[index].showSuggestions = false;
+    if (newPortfolio.items[index]) newPortfolio.items[index].showSuggestions = false;
   }, 200);
 };
-
-const selectSuggestion = (index, s) => {
+const selectSuggestion = (index, suggestion) => {
   const item = newPortfolio.items[index];
-  item.stock_name = s.name;
-  
-  if (s.code === 'CASH') {
-    item.stock_code = 'CASH';
-    item.start_price = 1.0;
-  } else {
-    // 数据库返回的 s.code 现在已经统一带有 sh/sz 前缀，直接使用即可
-    item.stock_code = s.code;
-  }
+  item.stock_name = suggestion.name;
+  item.stock_code = suggestion.code;
+  if (suggestion.code === 'CASH') item.start_price = 1;
   item.showSuggestions = false;
-};
-
-const removeStock = (index) => {
-  newPortfolio.items.splice(index, 1);
 };
 
 const fetchPortfolios = async () => {
   try {
-    const res = await axios.get(`${API_BASE}/portfolios`);
-    portfolios.value = res.data;
-  } catch (err) {
-    alert('获取列表失败');
+    portfolios.value = (await axios.get(`${API_BASE}/portfolios`)).data;
+  } catch {
+    alert('获取组合列表失败');
+  }
+};
+const fetchBenchmarks = async () => {
+  try {
+    benchmarks.value = (await axios.get(`${API_BASE}/benchmarks`)).data;
+  } catch {
+    benchmarks.value = [
+      { code: 'csi300', name: '沪深300' },
+      { code: 'sse50', name: '上证50' },
+      { code: 'csi500', name: '中证500' },
+      { code: 'cash', name: '现金基准' },
+    ];
   }
 };
 
 const savePortfolio = async () => {
-  if (!newPortfolio.name || newPortfolio.items.some(i => !i.stock_code)) {
-    alert('请填写完整信息');
+  if (!newPortfolio.name.trim() || !newPortfolio.items.length || newPortfolio.items.some((item) => !item.stock_code)) {
+    alert('请填写组合名称和资产代码');
     return;
   }
+  if (newPortfolio.items.some((item) => !Number.isFinite(item.shares) || item.shares < 0)) {
+    alert('股数必须是非负数字');
+    return;
+  }
+  const wasEditing = Boolean(editingId.value);
   loading.value = true;
   try {
     if (editingId.value) {
@@ -193,215 +308,248 @@ const savePortfolio = async () => {
     }
     resetForm();
     await fetchPortfolios();
-    alert(editingId.value ? '修改成功' : '保存成功');
-  } catch (err) {
-    alert('保存失败');
+    alert(wasEditing ? '修改成功' : '保存成功');
+  } catch (error) {
+    alert(error.response?.data?.detail || '保存失败');
   } finally {
     loading.value = false;
   }
 };
-
-const editPortfolio = (p) => {
-  editingId.value = p.id;
-  newPortfolio.name = p.name;
-  newPortfolio.items = p.items.map(i => {
-    // 准备响应式对象
+const editPortfolio = (portfolio) => {
+  editingId.value = portfolio.id;
+  newPortfolio.name = portfolio.name;
+  newPortfolio.items = portfolio.items.map((savedItem) => {
     const item = reactive({
-      stock_code: i.stock_code,
-      stock_name: '',
-      shares: i.shares,
-      start_price: i.start_price,
-      suggestions: [],
-      showSuggestions: false
+      ...emptyItem(),
+      stock_code: savedItem.stock_code,
+      shares: savedItem.shares,
+      start_price: savedItem.start_price,
     });
-    // 根据已有代码反查名称
-    const searchCode = i.stock_code; // 直接使用带前缀的完整代码
-    if (searchCode) {
-      axios.get(`${API_BASE}/stocks/search`, { params: { keyword: searchCode } }).then(res => {
-        // 后端 search 现在已经针对带前缀的代码进行了优化，这里直接匹配
-        const found = res.data.find(s => s.code === searchCode);
-        if (found) item.stock_name = found.name;
-      });
-    }
+    axios.get(`${API_BASE}/stocks/search`, { params: { keyword: savedItem.stock_code } }).then((response) => {
+      const found = response.data.find((stock) => stock.code === savedItem.stock_code);
+      if (found) item.stock_name = found.name;
+    });
     return item;
   });
 };
-
 const deletePortfolio = async (id) => {
   if (!confirm('确定要删除这个组合吗？')) return;
   loading.value = true;
   try {
     await axios.delete(`${API_BASE}/portfolios/${id}`);
     if (editingId.value === id) resetForm();
+    selectedIds.value = selectedIds.value.filter((selectedId) => selectedId !== id);
     await fetchPortfolios();
-    alert('删除成功');
-  } catch (err) {
+  } catch {
     alert('删除失败');
   } finally {
     loading.value = false;
   }
 };
-
 const resetForm = () => {
   editingId.value = null;
   newPortfolio.name = '';
-  newPortfolio.items = [{ stock_code: '', stock_name: '', shares: 100, start_price: 0, suggestions: [], showSuggestions: false }];
+  newPortfolio.items = [emptyItem()];
 };
 
 const fetchComparison = async () => {
-  if (selectedIds.value.length === 0) return;
+  if (startDate.value > endDate.value) {
+    alert('结束日期不能早于起始日期');
+    return;
+  }
   loading.value = true;
   try {
-    const dateFormatted = startDate.value.replace(/-/g, '');
-    const res = await axios.post(`${API_BASE}/compare`, {
+    const response = await axios.post(`${API_BASE}/compare`, {
       portfolio_ids: selectedIds.value,
-      start_date: dateFormatted
+      start_date: startDate.value.replaceAll('-', ''),
+      end_date: endDate.value.replaceAll('-', ''),
+      benchmark_codes: selectedBenchmarkCodes.value,
     });
-    renderChart(res.data);
-  } catch (err) {
-    alert('获取对比数据失败');
+    comparisonData.value = response.data;
+    if (!response.data.series?.length) {
+      alert(response.data.warnings?.join('；') || '所选区间没有可用数据');
+      return;
+    }
+    await nextTick();
+    renderCharts();
+  } catch (error) {
+    alert(error.response?.data?.detail || '获取对比数据失败');
   } finally {
     loading.value = false;
   }
 };
 
-const renderChart = (data) => {
-  if (!myChart) {
-    myChart = echarts.init(chartRef.value);
-  }
-  const option = {
-    title: { text: '投资组合市值走势对比', left: 'center' },
+const formatPercent = (value, showSign = true) => {
+  const number = Number(value || 0) * 100;
+  return `${showSign && number > 0 ? '+' : ''}${number.toFixed(2)}%`;
+};
+const formatMoney = (value) => `¥${Number(value || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
+const returnClass = (value) => (Number(value) >= 0 ? 'up' : 'down');
+
+const renderCharts = () => {
+  if (!comparisonData.value || !chartRef.value || !drawdownChartRef.value) return;
+  if (!wealthChart) wealthChart = echarts.init(chartRef.value);
+  if (!drawdownChart) drawdownChart = echarts.init(drawdownChartRef.value);
+  const data = comparisonData.value;
+  const isNav = displayMode.value === 'nav';
+  const colors = ['#2563eb', '#dc2626', '#059669', '#7c3aed', '#ea580c', '#0891b2', '#64748b'];
+
+  wealthChart.setOption({
+    color: colors,
+    animationDuration: 400,
     tooltip: {
       trigger: 'axis',
-      formatter: function (params) {
-        let res = `<b>${params[0].name}</b><br/>`;
-        params.forEach(item => {
-          // 找到该系列的起始值（基准数据是起始日期）
-          const seriesObj = data.series.find(s => s.name === item.seriesName);
-          const startVal = seriesObj ? seriesObj.data[0] : null;
-          let growthText = '';
-          if (startVal && startVal !== 0) {
-            const growthRate = ((item.value - startVal) / startVal * 100).toFixed(2);
-            growthText = ` (${growthRate > 0 ? '+' : ''}${growthRate}%)`;
-          }
-          res += `${item.marker} ${item.seriesName}: ¥${item.value.toLocaleString()}${growthText}<br/>`;
+      formatter: (params) => {
+        const lines = [`<strong>${params[0]?.axisValue || ''}</strong>`];
+        params.forEach((item) => {
+          const formatted = isNav ? Number(item.value).toFixed(2) : formatMoney(item.value);
+          lines.push(`${item.marker}${item.seriesName}: ${formatted}`);
         });
-        
-        if (params.length > 1) {
-          // 差额用 2-1
-          const diff = params[1].value - params[0].value;
-          // 计算差额相对于基准（第一个组合的起始值）的百分比
-          const baseSeriesObj = data.series.find(s => s.name === params[0].seriesName);
-          const baseStartVal = baseSeriesObj ? baseSeriesObj.data[0] : null;
-          let diffPercentText = '';
-          if (baseStartVal && baseStartVal !== 0) {
-            const diffPercent = (diff / baseStartVal * 100).toFixed(2);
-            diffPercentText = ` (${diffPercent > 0 ? '+' : ''}${diffPercent}%)`;
-          }
-          res += `<hr/>差额 (2-1): ¥${diff.toLocaleString()}${diffPercentText}`;
-        }
-        return res;
-      }
+        return lines.join('<br/>');
+      },
     },
-    legend: { data: data.series.map(s => s.name), bottom: 0 },
-    grid: { left: '3%', right: '4%', bottom: '10%', containLabel: true },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: data.xAxis
-    },
+    legend: { bottom: 0, type: 'scroll' },
+    grid: { left: 24, right: 24, top: 24, bottom: 52, containLabel: true },
+    xAxis: { type: 'category', boundaryGap: false, data: data.xAxis },
     yAxis: {
       type: 'value',
-      name: '总市值 (元)',
-      axisLabel: { formatter: (v) => v.toLocaleString() }
+      name: isNav ? '净值' : '总财富（元）',
+      scale: true,
+      axisLabel: {
+        formatter: (value) => (isNav ? Number(value).toFixed(0) : Number(value).toLocaleString('zh-CN')),
+      },
     },
-    series: data.series.map(s => ({
-      name: s.name,
+    dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 24 }],
+    series: data.series.map((series) => ({
+      name: series.name,
       type: 'line',
-      smooth: true,
       showSymbol: false,
-      data: s.data
-    }))
-  };
-  myChart.setOption(option, true); // true 表示不合并，完全替换旧数据
+      smooth: false,
+      lineStyle: { width: series.kind === 'benchmark' ? 2 : 3, type: series.kind === 'benchmark' ? 'dashed' : 'solid' },
+      data: isNav ? series.nav : series.values,
+    })),
+  }, true);
+
+  drawdownChart.setOption({
+    color: colors,
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (value) => `${Number(value).toFixed(2)}%`,
+    },
+    legend: { bottom: 0, type: 'scroll' },
+    grid: { left: 24, right: 24, top: 16, bottom: 42, containLabel: true },
+    xAxis: { type: 'category', boundaryGap: false, data: data.xAxis },
+    yAxis: { type: 'value', max: 0, axisLabel: { formatter: '{value}%' } },
+    series: data.series.map((series) => ({
+      name: series.name,
+      type: 'line',
+      showSymbol: false,
+      lineStyle: { width: 2 },
+      areaStyle: { opacity: 0.08 },
+      data: series.drawdown,
+    })),
+  }, true);
 };
 
+const handleResize = () => {
+  wealthChart?.resize();
+  drawdownChart?.resize();
+};
+watch(displayMode, () => nextTick(renderCharts));
 onMounted(() => {
   fetchPortfolios();
-  window.addEventListener('resize', () => myChart?.resize());
+  fetchBenchmarks();
+  window.addEventListener('resize', handleResize);
+});
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize);
+  wealthChart?.dispose();
+  drawdownChart?.dispose();
 });
 </script>
 
 <style scoped>
 .container {
-  max-width: 1600px; /* 增加页面宽度 */
+  max-width: 1500px;
   margin: 0 auto;
-  padding: 20px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  padding: 28px 24px 64px;
 }
 
-header h1 {
-  text-align: center;
-  color: #2c3e50;
-  margin-bottom: 30px;
+.page-header {
+  margin-bottom: 24px;
+}
+
+.page-header h1 {
+  margin: 0 0 6px;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.page-header p,
+.section-heading p,
+.chart-toolbar p {
+  color: #64748b;
+  margin: 0;
 }
 
 .content {
   display: flex;
-  flex-direction: column; /* 改为纵向布局，包含行配置和图表 */
-  gap: 20px;
+  flex-direction: column;
+  gap: 22px;
 }
 
 .config-row {
-  display: flex; /* 上方卡片横向排列 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 20px;
-}
-
-.config-panel {
-  flex: 1; /* 平分上方空间 */
-}
-
-.chart-panel {
-  width: 100%; /* 图表独占一行 */
 }
 
 .card {
   background: #fff;
-  border-radius: 8px;
-  padding: 20px;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.1);
-  height: 100%; /* 卡片等高 */
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
   box-sizing: border-box;
 }
 
-.portfolio-list-card {
-  display: flex;
-  flex-direction: column;
+.config-panel .card {
+  height: 100%;
 }
 
-.portfolio-items-container {
-  flex: 1;
-  overflow-y: auto;
-  max-height: 200px; /* 防止过多组合拉长卡片 */
-  margin-bottom: 10px;
+h2,
+h3 {
+  margin-top: 0;
 }
 
-.form-group {
-  margin-bottom: 15px;
+.form-group,
+.date-input-group {
+  margin-bottom: 14px;
 }
 
-.form-group label {
+.form-group label,
+.date-input-group label,
+.control-label {
   display: block;
-  margin-bottom: 5px;
-  font-weight: bold;
+  margin-bottom: 6px;
+  font-weight: 600;
+  color: #334155;
 }
 
 input {
   width: 100%;
-  padding: 8px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
+  padding: 9px 10px;
+  border: 1px solid #d7dce3;
+  border-radius: 7px;
   box-sizing: border-box;
+  background: #fff;
+  color: #0f172a;
+}
+
+input:focus {
+  border-color: #3b82f6;
+  outline: 3px solid rgba(59, 130, 246, 0.12);
 }
 
 .stock-item-form-container {
@@ -412,225 +560,386 @@ input {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr auto;
   gap: 8px;
+  align-items: center;
 }
 
 .autocomplete-wrapper {
   position: relative;
 }
 
-.suggestions-list {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  background: white;
-  border: 1px solid #ddd;
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  z-index: 100;
-  max-height: 200px;
-  overflow-y: auto;
-  box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-}
-
-.suggestion-item {
-  padding: 8px;
-  cursor: pointer;
-  display: flex;
-  justify-content: space-between;
-}
-
-.suggestion-item:hover {
-  background-color: #f0f7ff;
-}
-
-.s-code {
-  color: #409eff;
-  font-weight: bold;
-}
-
-.s-name {
-  color: #606266;
-}
-
 .stock-code-name-row {
   display: flex;
   align-items: center;
   gap: 5px;
-  background: #fff;
-  border: 1px solid #ddd;
-  border-radius: 4px;
+  border: 1px solid #d7dce3;
+  border-radius: 7px;
   padding-left: 8px;
-  box-sizing: border-box;
 }
 
 .stock-code-name-row input {
-  border: none;
-  flex: 1;
-  padding-left: 0;
+  border: 0;
 }
 
 .stock-code-name-row input:focus {
-  outline: none;
+  outline: 0;
 }
 
 .stock-name-label {
-  background: #ecf5ff;
-  color: #409eff;
   padding: 2px 6px;
   border-radius: 4px;
+  background: #eff6ff;
+  color: #2563eb;
   font-size: 12px;
   white-space: nowrap;
-  max-width: 80px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* 现金资产的特殊颜色 */
-.stock-item-form-container:has(.stock-name-label:contains("现金")) .stock-name-label {
-  background: #f0f9eb;
-  color: #67c23a;
+.suggestions-list {
+  position: absolute;
+  inset: calc(100% + 2px) 0 auto;
+  z-index: 20;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #d7dce3;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 25px rgba(15, 23, 42, 0.14);
+}
+
+.suggestion-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 11px;
+  cursor: pointer;
+}
+
+.suggestion-item:hover {
+  background: #f8fafc;
+}
+
+.s-code {
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.s-name {
+  color: #64748b;
+}
+
+.form-help {
+  margin: 7px 0 12px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+button {
+  font: inherit;
+}
+
+.btn-primary,
+.btn-secondary {
+  border-radius: 8px;
+  padding: 9px 16px;
+  cursor: pointer;
+  font-weight: 600;
 }
 
 .btn-primary {
-  background: #409eff;
-  color: white;
-  border: none;
-  padding: 10px 20px;
-  border-radius: 4px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.btn-primary:disabled {
+  border-color: #94a3b8;
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  width: 100%;
+  border: 1px solid #d7dce3;
+  background: #f8fafc;
+  color: #334155;
+}
+
+.btn-remove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #dc2626;
   cursor: pointer;
-  margin-top: 10px;
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.btn-text,
+.btn-icon {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.btn-text {
+  color: #64748b;
+}
+
+.portfolio-list-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.portfolio-items-container {
+  min-height: 110px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.portfolio-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.portfolio-item-row:hover {
+  background: #f8fafc;
+}
+
+.portfolio-checkbox,
+.benchmark-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.portfolio-checkbox input,
+.benchmark-option input {
+  width: auto;
+}
+
+.portfolio-actions {
+  display: flex;
+}
+
+.btn-icon {
+  padding: 4px;
+}
+
+.empty-state {
+  padding: 26px 8px;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.benchmark-group,
+.compare-controls {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.benchmark-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.benchmark-option {
+  font-size: 14px;
+  color: #334155;
+}
+
+.date-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
 }
 
 .compare-btn {
   width: 100%;
 }
 
-.compare-btn:disabled {
-  background-color: #c8c9cc;
-  cursor: not-allowed;
-  border-color: #c8c9cc;
-}
-
-.btn-secondary {
-  background: #f4f4f5;
-  color: #606266;
-  border: 1px solid #dcdfe6;
-  padding: 8px 15px;
-  border-radius: 4px;
-  cursor: pointer;
-  width: 100%;
-}
-
-.btn-remove {
-  background: #ff4d4f;
-  color: white;
-  border: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.portfolio-checkbox {
-  margin: 10px 0;
+.warning-panel {
   display: flex;
-  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 14px;
 }
 
-.portfolio-checkbox input {
-  width: auto;
-  margin-right: 10px;
-}
-
-.portfolio-item-row {
+.section-heading {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin: 5px 0;
-  padding: 5px;
-  border-radius: 4px;
+  margin-bottom: 12px;
 }
 
-.portfolio-item-row:hover {
-  background-color: #f9f9f9;
+.section-heading h2,
+.chart-toolbar h2 {
+  margin-bottom: 4px;
+  font-size: 21px;
 }
 
-.portfolio-actions {
-  display: flex;
-  gap: 5px;
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
 }
 
-.btn-icon {
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 4px;
-  font-size: 16px;
-  border-radius: 4px;
-  transition: background 0.2s;
+.metric-card {
+  padding: 18px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
 }
 
-.btn-icon:hover {
-  background: #eee;
-}
-
-.btn-icon-danger:hover {
-  background: #ffeef0;
-}
-
-.form-actions {
+.metric-card-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.metric-card-header h3 {
+  margin: 0;
+}
+
+.kind-tag {
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.kind-tag.portfolio {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.kind-tag.benchmark {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.metric-values {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 15px;
 }
 
-.btn-text {
-  background: none;
-  border: none;
-  color: #909399;
-  cursor: pointer;
-  padding: 0;
-  margin-top: 10px;
-}
-
-.btn-text:hover {
-  color: #606266;
-}
-
-.compare-controls {
-  margin-top: auto;
-  padding-top: 20px;
-  border-top: 1px solid #eee;
-}
-
-.date-input-group {
-  margin-bottom: 15px;
-}
-
-.date-input-group label {
-  display: block;
-  margin-bottom: 5px;
-  font-weight: bold;
-}
-
-.chart-container {
-  height: 650px;
-  position: relative;
-}
-
-.echarts-dom {
-  width: 100%;
-  height: 100%;
-}
-
-.loading-overlay {
-  position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(255,255,255,0.7);
+.metric-values div {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metric-values span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.metric-values strong {
+  font-size: 19px;
+}
+
+.up {
+  color: #dc2626;
+}
+
+.down {
+  color: #059669;
+}
+
+.metric-footer {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #eef2f7;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.chart-card {
+  height: auto;
+}
+
+.chart-toolbar {
+  display: flex;
   align-items: center;
-  z-index: 10;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.segmented-control {
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: #f1f5f9;
+}
+
+.segmented-control button {
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.segmented-control button.active {
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+
+.main-chart {
+  width: 100%;
+  height: 480px;
+}
+
+.drawdown-chart {
+  width: 100%;
+  height: 300px;
+}
+
+@media (max-width: 900px) {
+  .config-row {
+    grid-template-columns: 1fr;
+  }
+
+  .stock-item-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stock-item-form .autocomplete-wrapper {
+    grid-column: 1 / -1;
+  }
+
+  .chart-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 560px) {
+  .container {
+    padding: 20px 12px 40px;
+  }
+
+  .date-range,
+  .metric-values {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -118,6 +118,17 @@ def sync_stocks(db: Session = Depends(get_db)):
 def get_market_stats(year: int, month: int = 0, stock_type: str = "all", weighted: bool = True, db: Session = Depends(get_db)):
     return utils.get_market_yearly_stats(db, year, month, stock_type, weighted)
 
+@app.get("/api/benchmarks")
+def get_benchmarks():
+    return [
+        {
+            "code": code,
+            "name": config["name"],
+            "type": "cash" if code == "cash" else "price_index",
+        }
+        for code, config in utils.BENCHMARKS.items()
+    ]
+
 @app.post("/api/compare")
 def compare_portfolios(request: schemas.CompareRequest, db: Session = Depends(get_db)):
     portfolios_data = []
@@ -142,11 +153,17 @@ def compare_portfolios(request: schemas.CompareRequest, db: Session = Depends(ge
     if not portfolios_data:
         raise HTTPException(status_code=404, detail="Portfolios not found")
         
-    return utils.calculate_portfolio_values(db, portfolios_data, request.start_date)
+    return utils.calculate_portfolio_values(
+        db,
+        portfolios_data,
+        request.start_date,
+        request.end_date,
+        request.benchmark_codes,
+    )
 
 if __name__ == "__main__":
     import uvicorn
     # 启动时自动同步基础股票名单（代码和名称）
-    with database.SessionLocal() as db:
-        utils.sync_stock_info(db)
+    # with database.SessionLocal() as db:
+    #    utils.sync_stock_info(db)
     uvicorn.run(app, host="0.0.0.0", port=8000)

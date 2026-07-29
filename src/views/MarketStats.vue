@@ -34,6 +34,11 @@
     </div>
 
     <div v-if="loading" class="loading">加载中...</div>
+    <div v-if="!loading && stats" :class="['data-basis', stats.includes_dividends ? 'complete' : 'warning']">
+      <strong>{{ stats.includes_dividends ? '含分红总收益口径' : '旧复权行情兼容口径' }}</strong>
+      <span v-if="stats.data_warning">{{ stats.data_warning }}</span>
+      <span v-else>使用不复权价格，税前现金分红计入现金，送转股同步调整股数。</span>
+    </div>
     
     <!-- 使用 v-show 替代 v-if 以保持图表容器 DOM 存在 -->
     <div v-show="!loading && stats" class="stats-container">
@@ -124,15 +129,15 @@ const fetchStats = async () => {
       }
     });
     stats.value = res.data;
-    // 2. 使用 nextTick 确保 DOM 已经根据 v-show 更新显示
-    await nextTick();
-    renderChart();
   } catch (err) {
     console.error('获取统计数据失败', err);
     alert('获取统计数据失败');
   } finally {
     loading.value = false;
   }
+  // 等 loading 关闭、图表容器恢复可见后再初始化 ECharts。
+  await nextTick();
+  if (stats.value) renderChart();
 };
 
 const renderChart = () => {
@@ -233,6 +238,27 @@ onUnmounted(() => {
 <style scoped>
 .market-stats {
   padding: 20px;
+}
+
+.data-basis {
+  display: flex;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.data-basis.complete {
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.data-basis.warning {
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #92400e;
 }
 
 .stats-header {

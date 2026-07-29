@@ -10,7 +10,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from database import SessionLocal
 import models
-from utils import get_stock_data, format_stock_code
+from utils import get_raw_stock_data, format_stock_code
 
 def sync_all_stock_prices():
     db: Session = SessionLocal()
@@ -34,13 +34,13 @@ def sync_all_stock_prices():
             pbar.set_description(f"Syncing {stock_code}")
             
             try:
-                # 调用 utils.py 中的 get_stock_data
+                # 使用不复权价格；现金分红与送转股由 sync_dividends.py 单独同步
                 # 该函数内部已经实现了：
                 # - 自动查找数据库中已有的最新日期 (差量抓取)
                 # - 使用 ak.stock_zh_a_daily 抓取数据
                 # - 过滤并存入数据库 (忽略重复项)
                 # 默认 start_date 从 20100101 开始
-                get_stock_data(db, stock_code, "20100101")
+                get_raw_stock_data(db, stock_code, "20100101")
             except Exception as e:
                 print(f"\nError syncing {stock_code}: {e}")
                 # 继续处理下一只股票，不因为单只股票失败而中断

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 
 class StockItemBase(BaseModel):
@@ -32,6 +32,8 @@ class Portfolio(PortfolioBase):
 class CompareRequest(BaseModel):
     portfolio_ids: List[int]
     start_date: str  # YYYYMMDD
+    end_date: Optional[str] = None  # YYYYMMDD
+    benchmark_codes: List[str] = Field(default_factory=list)
 
 class StockInfoBase(BaseModel):
     code: str
